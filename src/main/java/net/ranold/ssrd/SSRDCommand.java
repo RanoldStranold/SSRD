@@ -23,6 +23,26 @@ public class SSRDCommand {
 
     public static final SubLevelLoadingTicketType<UUID> PLAYER_FORCED = SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath("ssrd", "player_forced"), UUIDUtil.CODEC);
 
+    private static boolean isPlayerForcedTicket(SubLevelLoadingTicket<?> ticket, UUID playerId) {
+        return ticketAccessor(ticket, "type", "getType") == PLAYER_FORCED
+                && playerId.equals(ticketAccessor(ticket, "key", "getKey"));
+    }
+
+    private static Object ticketAccessor(Object ticket, String recordName, String beanName) {
+        if (ticket == null) {
+            return null;
+        }
+        try {
+            try {
+                return ticket.getClass().getMethod(recordName).invoke(ticket);
+            } catch (NoSuchMethodException e) {
+                return ticket.getClass().getMethod(beanName).invoke(ticket);
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         try {
             Class<?> subLevelArgClass = Class.forName("dev.ryanhcode.sable.api.command.SubLevelArgumentType");
@@ -67,7 +87,7 @@ public class SSRDCommand {
             int currentForceloaded = 0;
             for (SubLevelTicketInfo info : container.getAllTickets().values()) {
                 for (SubLevelLoadingTicket<?> ticket : info.tickets()) {
-                    if (ticket.getType() == PLAYER_FORCED && player.getUUID().equals(ticket.getKey())) {
+                    if (isPlayerForcedTicket(ticket, player.getUUID())) {
                         currentForceloaded++;
                         break;
                     }
@@ -82,7 +102,7 @@ public class SSRDCommand {
                     SubLevelTicketInfo info = container.getAllTickets().get(uuid);
                     if (info != null) {
                         for (SubLevelLoadingTicket<?> ticket : info.tickets()) {
-                            if (ticket.getType() == PLAYER_FORCED && player.getUUID().equals(ticket.getKey())) {
+                            if (isPlayerForcedTicket(ticket, player.getUUID())) {
                                 hasTicket = true;
                                 break;
                             }
@@ -212,7 +232,7 @@ public class SSRDCommand {
             java.util.List<UUID> uuids = new java.util.ArrayList<>();
             for (var entry : container.getAllTickets().entrySet()) {
                 for (SubLevelLoadingTicket<?> ticket : entry.getValue().tickets()) {
-                    if (ticket.getType() == PLAYER_FORCED && player.getUUID().equals(ticket.getKey())) {
+                    if (isPlayerForcedTicket(ticket, player.getUUID())) {
                         uuids.add(entry.getKey());
                         break;
                     }

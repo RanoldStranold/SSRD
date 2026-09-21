@@ -1,6 +1,7 @@
 package net.ranold.ssrd.mixin;
 
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
+import net.ranold.ssrd.DHDepth;
 import net.ranold.ssrd.SSRDState;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,22 +14,44 @@ public class DHRenderUtilProjMixin {
 
     @Inject(method = "setDhProjectionMatrix", at = @At("HEAD"), cancellable = true)
     private static void ssd$forceMcProjMatrix(DhApiMat4f updateMatrix, DhApiMat4f mcProjMat, CallbackInfo ci) {
-        // Force Distant Horizons to use the exact same projection matrix as Minecraft.
-        // This ensures the depth values in DH's depth buffer mathematically match
-        // the depth values in MC's depth buffer, allowing correct compositing of late-rendered
-        // SubLevel objects (like entities and translucent blocks).
         Matrix4f live = SSRDState.LEVEL_PROJ_MATRIX;
         if (live != null) {
-            // Copy the projection captured from this frame's level pass so the depth values
-            // always include the same view-bob transform as the vanilla terrain pass.
-            // DhApiMat4f is row-major relative to JOML, so the copy is transposed.
-            updateMatrix.m00 = live.m00(); updateMatrix.m01 = live.m10(); updateMatrix.m02 = live.m20(); updateMatrix.m03 = live.m30();
-            updateMatrix.m10 = live.m01(); updateMatrix.m11 = live.m11(); updateMatrix.m12 = live.m21(); updateMatrix.m13 = live.m31();
-            updateMatrix.m20 = live.m02(); updateMatrix.m21 = live.m12(); updateMatrix.m22 = live.m22(); updateMatrix.m23 = live.m32();
-            updateMatrix.m30 = live.m03(); updateMatrix.m31 = live.m13(); updateMatrix.m32 = live.m23(); updateMatrix.m33 = live.m33();
+            Matrix4f out = new Matrix4f(live);
+            ssd$matchDhDepthDirection(out);
+
+            updateMatrix.m00 = out.m00(); updateMatrix.m01 = out.m10(); updateMatrix.m02 = out.m20(); updateMatrix.m03 = out.m30();
+            updateMatrix.m10 = out.m01(); updateMatrix.m11 = out.m11(); updateMatrix.m12 = out.m21(); updateMatrix.m13 = out.m31();
+            updateMatrix.m20 = out.m02(); updateMatrix.m21 = out.m12(); updateMatrix.m22 = out.m22(); updateMatrix.m23 = out.m32();
+            updateMatrix.m30 = out.m03(); updateMatrix.m31 = out.m13(); updateMatrix.m32 = out.m23(); updateMatrix.m33 = out.m33();
         } else {
             updateMatrix.set(mcProjMat);
         }
         ci.cancel();
+    }
+
+    private static void ssd$matchDhDepthDirection(Matrix4f projection) {
+        String dhDirection = DHDepth.depthDirection();
+        if (dhDirection == null) {
+            return;
+        }
+
+        Matrix4f pure = SSRDState.PURE_PROJ_MATRIX != null ? SSRDState.PURE_PROJ_MATRIX : projection;
+        boolean mcReverseZ = Math.abs(pure.m22()) < 0.1f;
+        boolean dhReverseZ = DHDepth.REVERSE_Z.equals(dhDirection);
+        if (mcReverseZ == dhReverseZ) {
+            return;
+        }
+
+        if (DHDepth.NEG_ONE_TO_POS_ONE.equals(DHDepth.depthRange())) {
+            projection.m02(-projection.m02());
+            projection.m12(-projection.m12());
+            projection.m22(-projection.m22());
+            projection.m32(-projection.m32());
+        } else {
+            projection.m02(projection.m03() - projection.m02());
+            projection.m12(projection.m13() - projection.m12());
+            projection.m22(projection.m23() - projection.m22());
+            projection.m32(projection.m33() - projection.m32());
+        }
     }
 }

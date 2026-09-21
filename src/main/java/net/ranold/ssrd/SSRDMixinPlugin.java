@@ -12,21 +12,103 @@ import java.util.Set;
 public class SSRDMixinPlugin implements IMixinConfigPlugin {
     private static boolean isDHLoaded = false;
     private static boolean isVoxyLoaded = false;
+    private static boolean dhProjectionTargetPresent = false;
+    private static boolean dhShaderTargetPresent = false;
+    private static String dhVersion = "unknown";
 
     @Override
     public void onLoad(String mixinPackage) {
+        ClassLoader loader = this.getClass().getClassLoader();
+
         try {
-            Class.forName("com.seibel.distanthorizons.api.DhApi", false, this.getClass().getClassLoader());
+            Class.forName("com.seibel.distanthorizons.api.DhApi", false, loader);
             isDHLoaded = true;
         } catch (ClassNotFoundException e) {
             isDHLoaded = false;
         }
 
         try {
-            Class.forName("me.cortex.voxy.Voxy", false, this.getClass().getClassLoader());
+            Class.forName("me.cortex.voxy.Voxy", false, loader);
             isVoxyLoaded = true;
         } catch (ClassNotFoundException e) {
             isVoxyLoaded = false;
+        }
+
+        if (isDHLoaded) {
+            dhVersion = readDhVersion(loader);
+            dhProjectionTargetPresent = hasMethod(loader,
+                    "com/seibel/distanthorizons/core/util/RenderUtil",
+                    "setDhProjectionMatrix",
+                    "(Lcom/seibel/distanthorizons/api/objects/math/DhApiMat4f;Lcom/seibel/distanthorizons/api/objects/math/DhApiMat4f;)V");
+            dhShaderTargetPresent = hasMethod(loader,
+                    "com/seibel/distanthorizons/common/render/openGl/glObject/shader/GlShader",
+                    "loadFile",
+                    "(Ljava/lang/String;Z)Ljava/lang/String;");
+
+            if (!dhProjectionTargetPresent || !dhShaderTargetPresent) {
+                warn("SSRD: Distant Horizons " + dhVersion + " does not expose the render hooks SSRD patches"
+                        + " (projection=" + dhProjectionTargetPresent + ", shader=" + dhShaderTargetPresent + ")."
+                        + " Those integrations are disabled; SSRD will run without them.");
+            }
+        }
+    }
+
+    private static String readDhVersion(ClassLoader loader) {
+        ClassNode node = readClass(loader, "com/seibel/distanthorizons/coreapi/ModInfo");
+        if (node == null || node.fields == null) {
+            return "unknown";
+        }
+
+        Object version = null;
+        Object apiMajor = null;
+        Object apiMinor = null;
+        for (org.objectweb.asm.tree.FieldNode field : node.fields) {
+            if ("VERSION".equals(field.name)) {
+                version = field.value;
+            } else if ("API_MAJOR_VERSION".equals(field.name)) {
+                apiMajor = field.value;
+            } else if ("API_MINOR_VERSION".equals(field.name)) {
+                apiMinor = field.value;
+            }
+        }
+
+        if (version == null) {
+            return "unknown";
+        }
+        return version + " (API " + apiMajor + "." + apiMinor + ")";
+    }
+
+    private static boolean hasMethod(ClassLoader loader, String ownerInternalName, String methodName, String descriptor) {
+        ClassNode node = readClass(loader, ownerInternalName);
+        if (node == null || node.methods == null) {
+            return false;
+        }
+        for (org.objectweb.asm.tree.MethodNode method : node.methods) {
+            if (methodName.equals(method.name) && descriptor.equals(method.desc)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ClassNode readClass(ClassLoader loader, String internalName) {
+        try (java.io.InputStream stream = loader.getResourceAsStream(internalName + ".class")) {
+            if (stream == null) {
+                return null;
+            }
+            ClassNode node = new ClassNode();
+            new org.objectweb.asm.ClassReader(stream).accept(node, org.objectweb.asm.ClassReader.SKIP_CODE);
+            return node;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void warn(String message) {
+        try {
+            org.apache.logging.log4j.LogManager.getLogger("SSRD").warn(message);
+        } catch (Throwable t) {
+            System.out.println(message);
         }
     }
 
@@ -37,6 +119,14 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith("DHRenderUtilProjMixin")) {
+            return isDHLoaded && dhProjectionTargetPresent;
+        }
+
+        if (mixinClassName.endsWith("DHShaderSourceMixin")) {
+            return isDHLoaded && dhShaderTargetPresent;
+        }
+
         if (mixinClassName.contains("DH") || mixinClassName.contains("DistantHorizons")) {
             if (!isDHLoaded) {
                 return false;
@@ -45,8 +135,8 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
 
         if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
             if (mixinClassName.contains("client") ||
-                mixinClassName.contains("Viewport") || 
-                mixinClassName.contains("Sodium") || 
+                mixinClassName.contains("Viewport") ||
+                mixinClassName.contains("Sodium") ||
                 mixinClassName.contains("LevelRenderer") ||
                 mixinClassName.contains("GameRenderer") ||
                 mixinClassName.contains("VanillaDispatcher") ||
