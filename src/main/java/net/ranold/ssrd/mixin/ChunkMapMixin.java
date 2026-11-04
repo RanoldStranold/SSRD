@@ -20,12 +20,9 @@ public abstract class ChunkMapMixin {
 
     @Inject(method = "isChunkTracked", at = @At("RETURN"), cancellable = true)
     private void ssd$forceTrackContraptionChunks(ServerPlayer player, int x, int z, CallbackInfoReturnable<Boolean> cir) {
-        // If vanilla already tracks it, do nothing
         if (cir.getReturnValue()) return;
 
-        // Direct API calls instead of reflection: reflective member enumeration on Sable's
-        // SubLevelContainer resolves getContainer(ClientLevel) and trips RuntimeDistCleaner
-        // on dedicated servers (Issue 43 log spam).
+        // no reflection: trips RuntimeDistCleaner on dedicated servers, issue 43
         try {
             dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container =
                     dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(this.level);
@@ -37,7 +34,6 @@ public abstract class ChunkMapMixin {
                 if (!(subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSubLevel)) continue;
 
                 if (serverSubLevel.getTrackingPlayers().contains(player.getUUID())) {
-                    // SSRD: Only force chunk tracking if player has the mod
                     boolean hasMod = false;
                     if (ssrd.playerRequestedRanges.containsKey(player)) {
                         hasMod = true;
@@ -60,16 +56,14 @@ public abstract class ChunkMapMixin {
                         }
                     }
 
-                    // SPATIAL FALLBACK: If the chunk is within the sub-level's plot, track it.
-                    // This ensures any entities in the plot are tracked even if not in the contraptions list.
+                    // plot-space fallback for entities missing from contraption list
                     if (plot.contains(targetPos)) {
                         cir.setReturnValue(true);
                         return;
                     }
                 }
             }
-        } catch (Throwable t) {
-            // com.mojang.logging.LogUtils.getLogger().error("SSRD: Error in forceTrackContraptionChunks", t);
+        } catch (Throwable ignored) {
         }
     }
 }

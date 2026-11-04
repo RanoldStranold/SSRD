@@ -45,25 +45,20 @@ public class EntityRenderDispatcherMixin {
         
         if (matchesKeywords) {
             try {
-                // Safely get HELPER via reflection to handle optional Sable
+                // reflection: sable optional
                 Class<?> sableClass = Class.forName("dev.ryanhcode.sable.Sable");
                 Object helper = sableClass.getField("HELPER").get(null);
 
-                // Try getContaining first
                 Object containing = helper.getClass().getMethod("getContaining", Entity.class).invoke(helper, entity); 
                 if (containing != null) {
                     return true;
                 }
 
-                // Then try getTrackingSubLevel
                 Object tracking = helper.getClass().getMethod("getTrackingSubLevel", Entity.class).invoke(helper, entity);
                 if (tracking != null) {
                     return true;
                 }
-            } catch (ClassNotFoundException e) {
-                // Sable not present, ignore
-            } catch (Exception e) {
-                //com.mojang.logging.LogUtils.getLogger().error("SSRD: Error in EntityRenderDispatcherMixin", e);
+            } catch (Exception ignored) {
             }
         }
         return matchesKeywords;

@@ -16,20 +16,16 @@ public class ServerLevelMixin {
 
     @WrapOperation(method = "*", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/DistanceManager;inEntityTickingRange(J)Z"))
     private boolean ssd$forceTickContraptionChunks(DistanceManager instance, long l, Operation<Boolean> original) {
-        // If vanilla says it's in range, use that
         if (original.call(instance, l)) return true;
 
         final ChunkPos chunkPos = new ChunkPos(l);
         
-        // Direct API calls instead of reflection: reflective member enumeration on Sable's
-        // SubLevelContainer resolves getContainer(ClientLevel) and trips RuntimeDistCleaner
-        // on dedicated servers (Issue 43 log spam).
+        // no reflection: trips RuntimeDistCleaner on dedicated servers, issue 43
         try {
             dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container =
                     dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer((ServerLevel) (Object) this);
             if (container == null) return false;
 
-            // If any active sub-level has a contraption in this chunk, force tick it
             for (dev.ryanhcode.sable.sublevel.SubLevel subLevel : container.getAllSubLevels()) {
                 if (!(subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSubLevel)) continue;
 
@@ -41,8 +37,7 @@ public class ServerLevelMixin {
                     }
                 }
             }
-        } catch (Throwable t) {
-            // com.mojang.logging.LogUtils.getLogger().error("SSRD: Error in forceTickContraptionChunks", t);
+        } catch (Throwable ignored) {
         }
 
         return false;

@@ -15,8 +15,7 @@ public abstract class DHShaderSourceMixin {
             String source = cir.getReturnValue();
 
             if (source != null && source.contains("fragColor = mix(combinedMcDhColor, dhColor, fadeStep);")) {
-                // To allow Sable SubLevels to render beyond vanilla chunks without being faded out by DH,
-                // we inject custom logic to check if the vanilla fragment is significantly closer than the DH fragment.
+                // skip DH fade where vanilla fragment is closer, keeps far sublevels visible
                 String injected = source.replace(
                     "fragColor = mix(combinedMcDhColor, dhColor, fadeStep);",
                     "float dhDist = length(dhVertexWorldPos.xzy);\n" +

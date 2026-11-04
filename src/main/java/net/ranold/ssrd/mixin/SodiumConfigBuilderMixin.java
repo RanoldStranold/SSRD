@@ -47,8 +47,7 @@ public class SodiumConfigBuilderMixin {
                 .setName(Component.translatable("ssrd.options.physics_render_distance.name"))
                 .setTooltip(Component.translatable("ssrd.options.physics_render_distance.tooltip"))
                 .setValueFormatter(ControlValueFormatterImpls.translateVariable("options.chunks"))
-                // Re-queried every time the video settings screen opens (UPDATE_ON_REBUILD),
-                // so the slider max follows the current DH/Voxy LOD distance without a relaunch.
+                // re-queried on every video settings screen open
                 .setRangeProvider(
                     (state) -> new Range(finalMin, ssrd$queryLodMaxDistance(finalMin), 1),
                     ConfigState.UPDATE_ON_REBUILD

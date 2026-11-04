@@ -44,7 +44,7 @@ public abstract class RenderSectionManagerMixin {
             SSRDState.IS_SUBLEVEL_RENDER.set(true);
             SSRDState.SUBLEVELS_VISIBLE_THIS_FRAME = true;
 
-            // Mark all sections as visible to bypass BFS issues at distance
+            // bypass sodium BFS at distance
             if (this.sectionByPosition != null) {
                 for (RenderSection section : this.sectionByPosition.values()) {
                     section.setLastVisibleFrame(this.lastUpdatedFrame + 1);

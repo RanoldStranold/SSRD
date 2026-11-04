@@ -13,6 +13,7 @@ run/
 red_repos/
 repos/
 Logo/
+temp_sable_jar/
 
 # OS
 .DS_Store
@@ -27,5 +28,10 @@ sable.accesswidener
 # Machine-local dev conveniences (absolute paths specific to this machine)
 local.gradle
 
-# Issue tracking notes (local only)
+# Local notes and research
 issues/
+Fixes/
+INDEV/
+R&D/
+docs/
+.reference/

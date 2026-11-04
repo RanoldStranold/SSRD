@@ -23,7 +23,7 @@ public class GameRendererProjMixin {
         
         Matrix4f largeProj = new Matrix4f(proj);
         
-        // Detect if the projection is Reverse-Z (m22 is close to 0 instead of -1)
+        // reverse-Z: m22 near 0
         if (Math.abs(m22) < 0.1f) {
             largeProj.m22(near / (near - far));
             largeProj.m32((far * near) / (far - near));
@@ -38,10 +38,8 @@ public class GameRendererProjMixin {
 
     @Inject(method = "resetProjectionMatrix", at = @At("HEAD"))
     private void ssd$captureLevelProj(Matrix4f matrix, CallbackInfo ci) {
-        // Only the level pass goes through resetProjectionMatrix with a perspective
-        // matrix (m33 == 0); GUI ortho matrices go to RenderSystem directly. This
-        // matrix already contains this frame's view-bob transform (issue #37).
-        if (matrix.m33() == 0.0f) {
+        // perspective m33 ~0, ortho 1. bob + hurt tilt makes m33 slightly nonzero, issue 69
+        if (Math.abs(matrix.m33()) < 0.5f) {
             SSRDState.LEVEL_PROJ_MATRIX = new Matrix4f(matrix);
         }
     }

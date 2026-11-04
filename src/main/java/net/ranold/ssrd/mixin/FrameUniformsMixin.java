@@ -9,7 +9,7 @@ public class FrameUniformsMixin {
 
     @Redirect(method = "writeCullData", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getDepthFar()F", remap = true))
     private static float ssd$overrideFlywheelZFar(net.minecraft.client.renderer.GameRenderer instance) {
-        // Force Flywheel GPU culling to use a very large zFar
+        // must match far plane in GameRendererProjMixin
         return 200000.0f;
     }
 }

@@ -27,13 +27,11 @@ public class ConfigScreen extends Screen {
 
         this.effectiveMax = DistanceLimits.query(Config.minPhysicsRenderDistance);
 
-        // Distance Input
         this.distanceEdit = new EditBox(this.font, centerX - 100, startY, 200, 20, Component.literal("Distance"));
         this.distanceEdit.setValue(String.valueOf(Config.physicsRenderDistance));
         this.distanceEdit.setFilter(s -> s.isEmpty() || s.matches("\\d+"));
         this.addRenderableWidget(this.distanceEdit);
 
-        // Done button (Saves changes)
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, (button) -> {
             this.saveAndClose();
         }).bounds(centerX - 100, this.height - 40, 200, 20).build());
@@ -42,8 +40,7 @@ public class ConfigScreen extends Screen {
     private void saveAndClose() {
         try {
             int dist = Integer.parseInt(this.distanceEdit.getValue());
-            // Respect the server's synced distance cap while connected (issue #47).
-            // Singleplayer/LAN hosts are never capped.
+            // server cap, issue 47. host exempt
             int serverCap = net.ranold.ssrd.ssrd.serverMaxTrackingChunks;
             if (serverCap > 0 && this.minecraft.getConnection() != null && !this.minecraft.hasSingleplayerServer()) {
                 dist = Math.min(dist, serverCap);

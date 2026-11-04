@@ -3,11 +3,7 @@ package net.ranold.ssrd.client;
 import net.minecraft.client.Minecraft;
 import net.ranold.ssrd.Config;
 
-/**
- * Client-side helper for the effective Sub-Level Distance maximum:
- * the DH/Voxy LOD distance, capped by the server's ssrdMaxRenderDistance
- * gamerule while connected to a remote server (singleplayer/LAN hosts exempt).
- */
+/** Sub-Level Distance max: DH/Voxy LOD distance, capped by ssrdMaxRenderDistance on remote servers. */
 public final class DistanceLimits {
 
     public record EffectiveMax(int chunks, String source) {}
@@ -38,8 +34,7 @@ public final class DistanceLimits {
                 Class<?> voxyConfigClass = Class.forName("me.cortex.voxy.client.config.VoxyConfig");
                 Object voxyConfig = voxyConfigClass.getField("CONFIG").get(null);
                 if (voxyConfig != null) {
-                    // Voxy stores distance as a float in top-level sections; its own menu
-                    // displays round(sectionRenderDistance * 16) * 2 as the chunk distance.
+                    // same formula as voxy's own menu
                     float sectionDist = voxyConfigClass.getField("sectionRenderDistance").getFloat(voxyConfig);
                     maxDistance = Math.round(sectionDist * 16.0f) * 2;
                     source = "Voxy";
@@ -47,8 +42,7 @@ public final class DistanceLimits {
             } catch (Throwable ignored) {}
         }
 
-        // While connected to a remote server that synced a distance cap, it wins if lower
-        // (issue #47). Singleplayer/LAN hosts are never capped.
+        // server cap, issue 47. host exempt
         Minecraft mc = Minecraft.getInstance();
         int serverCap = net.ranold.ssrd.ssrd.serverMaxTrackingChunks;
         if (serverCap > 0 && mc.getConnection() != null && !mc.hasSingleplayerServer() && serverCap < maxDistance) {

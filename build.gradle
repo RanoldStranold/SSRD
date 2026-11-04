@@ -56,7 +56,6 @@ dependencies {
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1:1.0.6"
 }
 
-// Correct resources handling to include both normal resources and expanded templates
 tasks.withType(ProcessResources).configureEach {
     var replaceProperties = [
         minecraft_version: minecraft_version,
@@ -73,13 +72,11 @@ tasks.withType(ProcessResources).configureEach {
     ]
     inputs.properties replaceProperties
 
-    // Process templates
     from("src/main/templates") {
         include 'META-INF/neoforge.mods.toml', 'pack.mcmeta'
         expand replaceProperties
     }
 
-    // Include normal resources
     from("src/main/resources") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }

@@ -16,10 +16,8 @@ public class EntityTypeMixin {
         EntityType<?> type = (EntityType<?>) (Object) this;
         String name = EntityType.getKey(type).toString();
         
-        // Check if it's a Create or Simulated contraption
         boolean isContraption = name.startsWith("create:") || name.startsWith("aeronautics:") || name.startsWith("offroad:") || name.startsWith("vs_eureka:") || name.startsWith("valkyrienskies:");
         if (isContraption && (name.contains("contraption") || name.contains("carriage") || name.contains("propeller") || name.contains("ship"))) {
-            // Force a massive tracking range for contraptions on client too
             int newRange = 1000;
             int defaultRange = cir.getReturnValue() != null ? cir.getReturnValue() : 5;
             

@@ -193,14 +193,14 @@ public class SSRDCommand {
         source.sendSuccess(() -> Component.literal("§6=== SSRD Gamerules ==="), false);
         source.sendSuccess(() -> Component.literal(forceloadLine), false);
         if (dedicated) {
-            // The cap never applies to the singleplayer host, so only mention it on dedicated servers
+            // host is never capped
             final String maxDistLine = "§e/gamerule ssrdMaxRenderDistance§r - Server-wide cap (in chunks) on the physics render distance clients can request. Current: §b" + maxRenderDistance + "§r, Default: §7" + SSRDGameRules.DEFAULT_MAX_RENDER_DISTANCE;
             source.sendSuccess(() -> Component.literal(maxDistLine), false);
         }
         return 1;
     }
 
-    /** Removes ssrdMaxRenderDistance from the /gamerule command tree (used on integrated servers, where the cap never applies to the host). */
+    /** Hides ssrdMaxRenderDistance from /gamerule on integrated servers. */
     public static void hideMaxRenderDistanceGamerule(CommandDispatcher<CommandSourceStack> dispatcher) {
         try {
             com.mojang.brigadier.tree.CommandNode<CommandSourceStack> gamerule = dispatcher.getRoot().getChild("gamerule");
