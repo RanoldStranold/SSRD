@@ -49,14 +49,15 @@ neoForge {
 
 dependencies {
     compileOnly files("repos/sodium/neoforge/build/libs/sodium-neoforge-0.8.12+mc1.21.1-mod.jar")
-    compileOnly files("libs/sable-neoforge-1.21.1-2.0.3.jar")
+    // latest Sable
+    compileOnly "maven.modrinth:sable:fg9dTRz9"
     compileOnly files("libs/sable-companion-common-1.21.1-1.6.0.jar")
     compileOnly "maven.modrinth:distanthorizons:3.1.0-b-1.21.1"
 
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1:1.0.6"
 }
 
-tasks.withType(ProcessResources).configureEach {
+tasks.named('processResources', ProcessResources) {
     var replaceProperties = [
         minecraft_version: minecraft_version,
         minecraft_version_range: minecraft_version_range,
