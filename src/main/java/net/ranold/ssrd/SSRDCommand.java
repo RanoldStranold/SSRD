@@ -11,6 +11,7 @@ import dev.ryanhcode.sable.api.sublevel.ticket.SubLevelTicketInfo;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -24,8 +25,16 @@ public class SSRDCommand {
     public static final SubLevelLoadingTicketType<UUID> PLAYER_FORCED = SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath("ssrd", "player_forced"), UUIDUtil.CODEC);
 
     private static boolean isPlayerForcedTicket(SubLevelLoadingTicket<?> ticket, UUID playerId) {
-        return ticketAccessor(ticket, "type", "getType") == PLAYER_FORCED
-                && playerId.equals(ticketAccessor(ticket, "key", "getKey"));
+        return ticketType(ticket) == PLAYER_FORCED && playerId.equals(ticketKey(ticket));
+    }
+
+    // sable 2.0.3 has bean accessors, 2.0.5+ a record: issue 60
+    public static Object ticketType(SubLevelLoadingTicket<?> ticket) {
+        return ticketAccessor(ticket, "type", "getType");
+    }
+
+    public static Object ticketKey(SubLevelLoadingTicket<?> ticket) {
+        return ticketAccessor(ticket, "key", "getKey");
     }
 
     private static Object ticketAccessor(Object ticket, String recordName, String beanName) {
@@ -55,9 +64,20 @@ public class SSRDCommand {
                                             .executes(SSRDCommand::addForceload)))
                             .then(Commands.literal("remove")
                                     .then(Commands.argument("sub_levels", subLevelArg)
-                                            .executes(SSRDCommand::removeForceload)))
+                                            .executes(SSRDCommand::removeForceload)
+                                            // operators: another player's tickets, offline players too. issue 63
+                                            .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                                    .requires(source -> source.hasPermission(2))
+                                                    .executes(SSRDCommand::removeForceloadOf))))
+                            .then(Commands.literal("clear")
+                                    .requires(source -> source.hasPermission(2))
+                                    .then(Commands.argument("sub_levels", subLevelArg)
+                                            .executes(SSRDCommand::clearForceload)))
                             .then(Commands.literal("list")
-                                    .executes(SSRDCommand::listForceload))
+                                    .executes(SSRDCommand::listForceload)
+                                    .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                            .requires(source -> source.hasPermission(2))
+                                            .executes(SSRDCommand::listForceloadOf)))
                     )
                     .then(Commands.literal("help")
                             .executes(SSRDCommand::showHelp))
@@ -171,6 +191,108 @@ public class SSRDCommand {
         }
     }
 
+    private static Collection<?> selectedSubLevels(CommandContext<CommandSourceStack> context) throws Exception {
+        Class<?> subLevelArgClass = Class.forName("dev.ryanhcode.sable.api.command.SubLevelArgumentType");
+        return (Collection<?>) subLevelArgClass.getMethod("getSubLevels", CommandContext.class, String.class).invoke(null, context, "sub_levels");
+    }
+
+    /** Operator: removes the named players' tickets from the selected sub-levels. Works from the console. */
+    private static int removeForceloadOf(CommandContext<CommandSourceStack> context) {
+        try {
+            CommandSourceStack source = context.getSource();
+            ServerSubLevelContainer container = SubLevelContainer.getContainer(source.getLevel());
+            if (container == null) return 0;
+
+            int removed = 0;
+            for (com.mojang.authlib.GameProfile profile : GameProfileArgument.getGameProfiles(context, "player")) {
+                for (Object sl : selectedSubLevels(context)) {
+                    if (sl instanceof ServerSubLevel subLevel
+                            && container.removeForceLoadTicket(subLevel, PLAYER_FORCED, profile.getId())) {
+                        removed++;
+                    }
+                }
+            }
+            return reportRemoved(source, removed);
+        } catch (Exception e) {
+            context.getSource().sendFailure(Component.literal("Error: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Operator: removes every player's SSRD ticket from the selected sub-levels. Sable's own tickets stay. */
+    private static int clearForceload(CommandContext<CommandSourceStack> context) {
+        try {
+            CommandSourceStack source = context.getSource();
+            ServerSubLevelContainer container = SubLevelContainer.getContainer(source.getLevel());
+            if (container == null) return 0;
+
+            int removed = 0;
+            for (Object sl : selectedSubLevels(context)) {
+                if (!(sl instanceof ServerSubLevel subLevel)) continue;
+                SubLevelTicketInfo info = container.getAllTickets().get(subLevel.getUniqueId());
+                if (info == null) continue;
+                // copy first: removing changes the ticket set
+                java.util.List<UUID> owners = new java.util.ArrayList<>();
+                for (SubLevelLoadingTicket<?> ticket : info.tickets()) {
+                    if (ticketType(ticket) == PLAYER_FORCED && ticketKey(ticket) instanceof UUID owner) {
+                        owners.add(owner);
+                    }
+                }
+                for (UUID owner : owners) {
+                    if (container.removeForceLoadTicket(subLevel, PLAYER_FORCED, owner)) {
+                        removed++;
+                    }
+                }
+            }
+            return reportRemoved(source, removed);
+        } catch (Exception e) {
+            context.getSource().sendFailure(Component.literal("Error: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int reportRemoved(CommandSourceStack source, int removed) {
+        if (removed > 0) {
+            source.sendSuccess(() -> Component.literal("Removed " + removed + " force-loading ticket(s)."), true);
+        } else {
+            source.sendFailure(Component.literal("No tickets removed."));
+        }
+        return removed;
+    }
+
+    /** Operator: lists the sub-levels the named players have forceloaded. */
+    private static int listForceloadOf(CommandContext<CommandSourceStack> context) {
+        try {
+            CommandSourceStack source = context.getSource();
+            ServerSubLevelContainer container = SubLevelContainer.getContainer(source.getLevel());
+            if (container == null) return 0;
+
+            int limit = source.getLevel().getGameRules().getInt(SSRDGameRules.RULE_SSRD_FORCELOAD_LIMIT);
+            int total = 0;
+            for (com.mojang.authlib.GameProfile profile : GameProfileArgument.getGameProfiles(context, "player")) {
+                java.util.List<UUID> uuids = new java.util.ArrayList<>();
+                for (var entry : container.getAllTickets().entrySet()) {
+                    for (SubLevelLoadingTicket<?> ticket : entry.getValue().tickets()) {
+                        if (isPlayerForcedTicket(ticket, profile.getId())) {
+                            uuids.add(entry.getKey());
+                            break;
+                        }
+                    }
+                }
+                int count = uuids.size();
+                source.sendSuccess(() -> Component.literal("Forceloaded by " + profile.getName() + ": (" + count + "/" + limit + ")"), false);
+                for (UUID uuid : uuids) {
+                    source.sendSuccess(() -> Component.literal("- " + uuid), false);
+                }
+                total += count;
+            }
+            return total;
+        } catch (Exception e) {
+            context.getSource().sendFailure(Component.literal("Error: " + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int showHelp(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
 
@@ -184,9 +306,14 @@ public class SSRDCommand {
         }
 
         source.sendSuccess(() -> Component.literal("§6=== SSRD Commands ==="), false);
-        source.sendSuccess(() -> Component.literal("§e/ssrd forceload add <sub_levels>§r - Keeps the selected sub-levels loaded and visible even when no players are nearby. Counts toward your per-player limit."), false);
+        source.sendSuccess(() -> Component.literal("§e/ssrd forceload add <sub_levels>§r - Keeps the selected sub-levels loaded even when no players are nearby. They show up to your Sub-Level Distance. Counts toward your per-player limit."), false);
         source.sendSuccess(() -> Component.literal("§e/ssrd forceload remove <sub_levels>§r - Removes your forceload tickets from the selected sub-levels."), false);
         source.sendSuccess(() -> Component.literal("§e/ssrd forceload list§r - Lists the sub-levels you have forceloaded and your limit (used/max)."), false);
+        if (source.hasPermission(2)) {
+            source.sendSuccess(() -> Component.literal("§e/ssrd forceload remove <sub_levels> <player>§r - (Operator) Removes that player's forceload tickets from the selected sub-levels. Works for offline players."), false);
+            source.sendSuccess(() -> Component.literal("§e/ssrd forceload clear <sub_levels>§r - (Operator) Removes every player's forceload tickets from the selected sub-levels."), false);
+            source.sendSuccess(() -> Component.literal("§e/ssrd forceload list <player>§r - (Operator) Lists the sub-levels that player has forceloaded."), false);
+        }
         source.sendSuccess(() -> Component.literal("§e/ssrd config§r - (Client) Opens the SSRD screen to set your physics render distance manually. Also available as a slider in Sodium's video settings."), false);
 
         final String forceloadLine = "§e/gamerule ssrdForceloadLimit§r - Maximum sub-levels each player can forceload. Current: §b" + forceloadLimit + "§r, Default: §7" + SSRDGameRules.DEFAULT_FORCELOAD_LIMIT;

@@ -66,6 +66,7 @@ public class ConfigScreen extends Screen {
                 case "Server" -> "Max: " + this.effectiveMax.chunks() + " chunks (Server limit)";
                 case "Distant Horizons" -> "Max: " + this.effectiveMax.chunks() + " chunks (Distant Horizons LOD distance)";
                 case "Voxy" -> "Max: " + this.effectiveMax.chunks() + " chunks (Voxy LOD distance)";
+                case "Ecstatic" -> "Max: " + this.effectiveMax.chunks() + " chunks (Ecstatic LOD distance)";
                 default -> "Max: " + this.effectiveMax.chunks() + " chunks";
             };
             guiGraphics.drawString(this.font, label, this.width / 2 - 100, 106, 0xA0A0A0);

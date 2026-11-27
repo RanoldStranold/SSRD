@@ -18,6 +18,9 @@ public class VanillaDispatcherMixin {
     private final org.joml.Matrix4f ssd$savedProj = new org.joml.Matrix4f();
     @Unique
     private int ssd$savedDepthFunc;
+    // pack "far" uniform lifted for this layer, -1 when untouched
+    @Unique
+    private int ssd$farLocation = -1;
 
     @Inject(method = "renderSectionLayer", at = @At("HEAD"), cancellable = true)
     private void ssd$preRender(Iterable<ClientSubLevel> sublevels, RenderType renderType, ShaderInstance shader, double cameraX, double cameraY, double cameraZ, Matrix4f modelView, Matrix4f projection, float partialTicks, CallbackInfo ci) {
@@ -30,6 +33,9 @@ public class VanillaDispatcherMixin {
         if (Math.abs(projection.m33() - 1.0f) < 0.01f) {
             return;
         }
+
+        this.ssd$farLocation = net.ranold.ssrd.client.ShaderFar.lift(shader);
+        net.ranold.ssrd.client.LodDepthGate.maskBegin();
 
         this.ssd$savedProj.set(projection);
         this.ssd$savedDepthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
@@ -77,6 +83,19 @@ public class VanillaDispatcherMixin {
         com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
     }
 
+    // single-block sub-levels draw here through RenderType.draw. require 0: older Sable may not have it
+    @Inject(method = "renderAfterSections", at = @At("HEAD"), require = 0)
+    private void ssd$enterSingleBlockDraw(CallbackInfo ci) {
+        net.ranold.ssrd.client.ShaderFar.inSingleBlockDraw = true;
+        net.ranold.ssrd.client.LodDepthGate.maskBegin();
+    }
+
+    @Inject(method = "renderAfterSections", at = @At("RETURN"), require = 0)
+    private void ssd$leaveSingleBlockDraw(CallbackInfo ci) {
+        net.ranold.ssrd.client.ShaderFar.inSingleBlockDraw = false;
+        net.ranold.ssrd.client.LodDepthGate.maskEnd();
+    }
+
     @Inject(method = "renderSectionLayer", at = @At("RETURN"))
     private void ssd$postRender(Iterable<ClientSubLevel> sublevels, RenderType renderType, ShaderInstance shader, double cameraX, double cameraY, double cameraZ, Matrix4f modelView, Matrix4f projection, float partialTicks, CallbackInfo ci) {
         SSRDState.IS_SUBLEVEL_RENDER.set(false);
@@ -86,7 +105,13 @@ public class VanillaDispatcherMixin {
         }
         
         com.mojang.blaze3d.systems.RenderSystem.depthFunc(this.ssd$savedDepthFunc);
-        
+        net.ranold.ssrd.client.LodDepthGate.maskEnd();
+
+        if (this.ssd$farLocation >= 0 && shader != null) {
+            net.ranold.ssrd.client.ShaderFar.restore(shader, this.ssd$farLocation);
+            this.ssd$farLocation = -1;
+        }
+
         projection.set(this.ssd$savedProj);
         if (shader != null && shader.PROJECTION_MATRIX != null) {
             shader.PROJECTION_MATRIX.set(projection);

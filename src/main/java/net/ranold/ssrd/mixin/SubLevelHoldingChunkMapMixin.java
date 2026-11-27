@@ -30,7 +30,7 @@ public abstract class SubLevelHoldingChunkMapMixin {
                     if (!ssrd.hasMod(sp)) {
                         range = sp.requestedViewDistance() * 16.0; // Use vanilla view distance
                     } else {
-                        Integer requested = ssrd.playerRequestedRanges.get(sp);
+                        Integer requested = ssrd.playerRequestedRanges.get(sp.getUUID());
                         if (requested != null) {
                             range = requested * 16.0;
                         }

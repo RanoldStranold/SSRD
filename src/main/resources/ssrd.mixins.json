@@ -24,13 +24,20 @@
     "GameRendererProjMixin",
     "DHShaderSourceMixin",
     "DHRenderUtilProjMixin",
+    "DHVanillaFadeMixin",
     "EntityRenderDispatcherMixin",
     "BlockEntityRendererMixin",
     "AbstractContraptionEntityMixin",
     "AbstractEntityVisualMixin",
     "AbstractBlockEntityVisualMixin",
     "BandedPrimeLimiterMixin",
-    "FrameUniformsMixin"
+    "FrameUniformsMixin",
+    "SodiumLayerGateOpenMixin",
+    "SodiumLayerGateCloseMixin",
+    "LevelRendererGateMixin",
+    "VertexBufferFarMixin",
+    "EcstaticProjectionMixin",
+    "SunDogDrawMixin"
   ],
   "server": [
   ],

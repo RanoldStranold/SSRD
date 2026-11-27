@@ -11,4 +11,9 @@ public class SSRDState {
 
     // pre-bob projection. bobbed matrices have unusable m22/m32
     public static volatile org.joml.Matrix4f PURE_PROJ_MATRIX = null;
+
+    // depth row DH renders LODs with this frame (JOML m22, m32). set by DHRenderUtilProjMixin
+    public static volatile float DH_DEPTH_M22;
+    public static volatile float DH_DEPTH_M32;
+    public static volatile boolean DH_DEPTH_VALID = false;
 }

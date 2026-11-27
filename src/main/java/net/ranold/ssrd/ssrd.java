@@ -17,7 +17,8 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Mod(ssrd.MODID)
 public class ssrd {
@@ -25,7 +26,8 @@ public class ssrd {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public static int serverMaxTrackingChunks = -1;
-    public static final Map<ServerPlayer, Integer> playerRequestedRanges = new WeakHashMap<>();
+    // granted range in chunks by player UUID. not by ServerPlayer: a respawn makes a new one
+    public static final Map<UUID, Integer> playerRequestedRanges = new ConcurrentHashMap<>();
 
     public ssrd(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
@@ -56,7 +58,7 @@ public class ssrd {
                                     ? Integer.MAX_VALUE
                                     : getServerMaxRenderDistance(sp.server);
                             int granted = Math.min(payload.requestedRangeChunks(), cap);
-                            playerRequestedRanges.put(sp, granted);
+                            playerRequestedRanges.put(sp.getUUID(), granted);
                             if (granted != payload.requestedRangeChunks()) {
                                 LOGGER.info("SSRD: Received range request from player {}: {} chunks (clamped to server max {})", sp.getScoreboardName(), payload.requestedRangeChunks(), cap);
                             } else {
@@ -69,7 +71,7 @@ public class ssrd {
     }
 
     public static int getPlayerRequestedRange(ServerPlayer player) {
-        Integer requested = playerRequestedRanges.get(player);
+        Integer requested = playerRequestedRanges.get(player.getUUID());
         if (requested != null) return requested;
         return (int) Math.ceil(Config.physicsTrackingRange / 16.0);
     }
@@ -83,8 +85,11 @@ public class ssrd {
 
     /** Called when the ssrdMaxRenderDistance gamerule changes: re-clamp stored requests and re-sync the cap to clients. */
     public static void onMaxRenderDistanceChanged(net.minecraft.server.MinecraftServer server, int newCap) {
-        playerRequestedRanges.replaceAll((player, requested) ->
-                player.server.isSingleplayerOwner(player.getGameProfile()) ? requested : Math.min(requested, newCap));
+        playerRequestedRanges.replaceAll((id, requested) -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            boolean host = player != null && server.isSingleplayerOwner(player.getGameProfile());
+            return host ? requested : Math.min(requested, newCap);
+        });
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (hasMod(player)) {
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, new ServerConfigSyncPacket(newCap));
@@ -119,6 +124,11 @@ public class ssrd {
                 LOGGER.info("SSRD: Client {} does not have SSRD, skipping sync.", serverPlayer.getScoreboardName());
             }
         }
+    }
+
+    @SubscribeEvent
+    public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
+        playerRequestedRanges.remove(event.getEntity().getUUID());
     }
 
     public static boolean hasMod(ServerPlayer p) {

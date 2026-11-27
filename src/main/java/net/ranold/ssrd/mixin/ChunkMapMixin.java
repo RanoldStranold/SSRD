@@ -35,7 +35,7 @@ public abstract class ChunkMapMixin {
 
                 if (serverSubLevel.getTrackingPlayers().contains(player.getUUID())) {
                     boolean hasMod = false;
-                    if (ssrd.playerRequestedRanges.containsKey(player)) {
+                    if (ssrd.playerRequestedRanges.containsKey(player.getUUID())) {
                         hasMod = true;
                     } else if (player.getServer() != null && player.getServer().isSingleplayer()) {
                         hasMod = true;

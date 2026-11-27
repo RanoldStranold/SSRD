@@ -14,7 +14,10 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
     private static boolean isVoxyLoaded = false;
     private static boolean dhProjectionTargetPresent = false;
     private static boolean dhShaderTargetPresent = false;
+    private static boolean dhFadeTargetPresent = false;
     private static String dhVersion = "unknown";
+    private static boolean ecstaticTargetPresent = false;
+    private static boolean noMansLandLoaded = false;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -34,6 +37,10 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
             isVoxyLoaded = false;
         }
 
+        // resource lookup, not Class.forName: loading a mixin target early breaks its mixin
+        ecstaticTargetPresent = loader.getResource("com/angryalchemist/ecstatic/render/LodFarPlaneProjection.class") != null;
+        noMansLandLoaded = loader.getResource("com/farcr/nomansland/client/renderer/SunDogRenderer.class") != null;
+
         if (isDHLoaded) {
             dhVersion = readDhVersion(loader);
             dhProjectionTargetPresent = hasMethod(loader,
@@ -44,10 +51,19 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
                     "com/seibel/distanthorizons/common/render/openGl/glObject/shader/GlShader",
                     "loadFile",
                     "(Ljava/lang/String;Z)Ljava/lang/String;");
+            dhFadeTargetPresent = hasMethod(loader,
+                    "com/seibel/distanthorizons/common/render/openGl/postProcessing/fade/GlVanillaFadeRenderer_neoforge",
+                    "render",
+                    "(Lcom/seibel/distanthorizons/core/render/RenderParams;)V")
+                    || hasMethod(loader,
+                    "com/seibel/distanthorizons/common/render/openGl/postProcessing/fade/GlVanillaFadeRenderer",
+                    "render",
+                    "(Lcom/seibel/distanthorizons/core/render/RenderParams;)V");
 
-            if (!dhProjectionTargetPresent || !dhShaderTargetPresent) {
+            if (!dhProjectionTargetPresent || !dhShaderTargetPresent || !dhFadeTargetPresent) {
                 warn("SSRD: Distant Horizons " + dhVersion + " does not expose the render hooks SSRD patches"
-                        + " (projection=" + dhProjectionTargetPresent + ", shader=" + dhShaderTargetPresent + ")."
+                        + " (projection=" + dhProjectionTargetPresent + ", shader=" + dhShaderTargetPresent
+                        + ", fade=" + dhFadeTargetPresent + ")."
                         + " Those integrations are disabled; SSRD will run without them.");
             }
         }
@@ -125,6 +141,18 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
 
         if (mixinClassName.endsWith("DHShaderSourceMixin")) {
             return isDHLoaded && dhShaderTargetPresent;
+        }
+
+        if (mixinClassName.endsWith("DHVanillaFadeMixin")) {
+            return isDHLoaded && dhFadeTargetPresent && FMLEnvironment.dist != Dist.DEDICATED_SERVER;
+        }
+
+        if (mixinClassName.endsWith("EcstaticProjectionMixin")) {
+            return ecstaticTargetPresent;
+        }
+
+        if (mixinClassName.endsWith("SunDogDrawMixin")) {
+            return noMansLandLoaded;
         }
 
         if (mixinClassName.contains("DH") || mixinClassName.contains("DistantHorizons")) {

@@ -3,7 +3,7 @@ package net.ranold.ssrd.client;
 import net.minecraft.client.Minecraft;
 import net.ranold.ssrd.Config;
 
-/** Sub-Level Distance max: DH/Voxy LOD distance, capped by ssrdMaxRenderDistance on remote servers. */
+/** Sub-Level Distance max: DH, Voxy or Ecstatic LOD distance, capped by ssrdMaxRenderDistance on remote servers. */
 public final class DistanceLimits {
 
     public record EffectiveMax(int chunks, String source) {}
@@ -38,7 +38,19 @@ public final class DistanceLimits {
                     float sectionDist = voxyConfigClass.getField("sectionRenderDistance").getFloat(voxyConfig);
                     maxDistance = Math.round(sectionDist * 16.0f) * 2;
                     source = "Voxy";
+                    lodFound = true;
                 }
+            } catch (Throwable ignored) {}
+        }
+
+        if (!lodFound) {
+            try {
+                // outer edge of Ecstatic's last LOD ring, in chunks
+                Class<?> ecstatic = Class.forName("com.angryalchemist.ecstatic.Ecstatic");
+                Object rings = ecstatic.getMethod("currentRingConfig", int.class)
+                        .invoke(null, Minecraft.getInstance().options.getEffectiveRenderDistance());
+                maxDistance = (int) rings.getClass().getMethod("outerBoundary", int.class).invoke(rings, 5);
+                source = "Ecstatic";
             } catch (Throwable ignored) {}
         }
 
