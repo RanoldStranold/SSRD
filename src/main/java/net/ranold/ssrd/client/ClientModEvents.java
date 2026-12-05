@@ -23,6 +23,10 @@ public class ClientModEvents {
         NeoForge.EVENT_BUS.addListener(ClientModEvents::onLoggingIn);
         NeoForge.EVENT_BUS.addListener(ClientModEvents::onRegisterClientCommands);
         NeoForge.EVENT_BUS.addListener(ClientModEvents::onLoggingOut);
+        if (DhHookWarning.active()) {
+            NeoForge.EVENT_BUS.addListener(DhHookWarning::onScreenInit);
+            NeoForge.EVENT_BUS.addListener(DhHookWarning::onLoggingIn);
+        }
     }
 
     public static void onLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {

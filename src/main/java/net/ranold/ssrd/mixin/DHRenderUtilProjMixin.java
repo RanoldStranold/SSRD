@@ -1,5 +1,6 @@
 package net.ranold.ssrd.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
 import net.ranold.ssrd.SSRDState;
 import org.joml.Matrix4f;
@@ -15,8 +16,9 @@ public class DHRenderUtilProjMixin {
     // (its near, far, depth direction and range). Keep that depth row, issue 66: Minecraft's near
     // plane of 0.05 ruins LOD depth precision. Take x, y and w from this frame's level projection so
     // view bob and hurt tilt stay aligned, issues 37, 54, 69.
+    // first argument read with @Local, not the handler signature: DH 3.4.0 added a parameter
     @Inject(method = "setDhProjectionMatrix", at = @At("RETURN"))
-    private static void ssd$useLevelProjection(DhApiMat4f updateMatrix, DhApiMat4f mcProjMat, CallbackInfo ci) {
+    private static void ssd$useLevelProjection(CallbackInfo ci, @Local(argsOnly = true, ordinal = 0) DhApiMat4f updateMatrix) {
         Matrix4f level = SSRDState.LEVEL_PROJ_MATRIX;
         Matrix4f pure = SSRDState.PURE_PROJ_MATRIX;
         if (level == null || pure == null || pure.m32() == 0.0f) {

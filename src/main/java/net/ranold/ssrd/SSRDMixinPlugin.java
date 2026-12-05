@@ -43,23 +43,31 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
 
         if (isDHLoaded) {
             dhVersion = readDhVersion(loader);
-            dhProjectionTargetPresent = hasMethod(loader,
-                    "com/seibel/distanthorizons/core/util/RenderUtil",
-                    "setDhProjectionMatrix",
-                    "(Lcom/seibel/distanthorizons/api/objects/math/DhApiMat4f;Lcom/seibel/distanthorizons/api/objects/math/DhApiMat4f;)V");
+            // exact known signatures only (tested); anything else turns the hook off and DhHookWarning tells the player
+            String mat = "Lcom/seibel/distanthorizons/api/objects/math/DhApiMat4f;";
+            String renderUtil = "com/seibel/distanthorizons/core/util/RenderUtil";
+            dhProjectionTargetPresent = hasMethod(loader, renderUtil, "setDhProjectionMatrix",
+                    "(" + mat + mat + ")V") // DH 3.3.x
+                    || hasMethod(loader, renderUtil, "setDhProjectionMatrix",
+                    "(" + mat + mat + "Lcom/seibel/distanthorizons/api/interfaces/render/renderDef/AbstractDhApiRenderDefinition;)V"); // DH 3.4.0
             dhShaderTargetPresent = hasMethod(loader,
                     "com/seibel/distanthorizons/common/render/openGl/glObject/shader/GlShader",
                     "loadFile",
                     "(Ljava/lang/String;Z)Ljava/lang/String;");
-            dhFadeTargetPresent = hasMethod(loader,
-                    "com/seibel/distanthorizons/common/render/openGl/postProcessing/fade/GlVanillaFadeRenderer_neoforge",
-                    "render",
-                    "(Lcom/seibel/distanthorizons/core/render/RenderParams;)V")
-                    || hasMethod(loader,
-                    "com/seibel/distanthorizons/common/render/openGl/postProcessing/fade/GlVanillaFadeRenderer",
-                    "render",
-                    "(Lcom/seibel/distanthorizons/core/render/RenderParams;)V");
+            String fade = "com/seibel/distanthorizons/common/render/openGl/postProcessing/fade/GlVanillaFadeRenderer";
+            String fadeOld = "(Lcom/seibel/distanthorizons/core/render/RenderParams;)V"; // DH 3.3.x
+            String fadeNew = "(Lcom/seibel/distanthorizons/api/methods/events/sharedParameterObjects/DhApiRenderParam;)V"; // DH 3.4.0
+            dhFadeTargetPresent = hasMethod(loader, fade + "_neoforge", "render", fadeOld)
+                    || hasMethod(loader, fade + "_neoforge", "render", fadeNew)
+                    || hasMethod(loader, fade, "render", fadeOld)
+                    || hasMethod(loader, fade, "render", fadeNew);
 
+            // read on the client by DhHookWarning (system properties: this plugin may sit in another class loader)
+            if (!dhProjectionTargetPresent || !dhFadeTargetPresent) {
+                System.setProperty("ssrd.dhHooksOff", dhVersion);
+                System.setProperty("ssrd.dhHooksOffList",
+                        (dhProjectionTargetPresent ? "" : "projection,") + (dhFadeTargetPresent ? "" : "fade"));
+            }
             if (!dhProjectionTargetPresent || !dhShaderTargetPresent || !dhFadeTargetPresent) {
                 warn("SSRD: Distant Horizons " + dhVersion + " does not expose the render hooks SSRD patches"
                         + " (projection=" + dhProjectionTargetPresent + ", shader=" + dhShaderTargetPresent
