@@ -3,6 +3,7 @@ plugins {
     id 'maven-publish'
     id 'idea'
     id 'net.neoforged.moddev' version '2.0.141'
+    id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
 version = mod_version
@@ -50,7 +51,7 @@ neoForge {
 dependencies {
     compileOnly files("repos/sodium/neoforge/build/libs/sodium-neoforge-0.8.12+mc1.21.1-mod.jar")
     // latest Sable
-    compileOnly "maven.modrinth:sable:fg9dTRz9"
+    compileOnly "maven.modrinth:sable:vmXpTRHT"
     compileOnly files("libs/sable-companion-common-1.21.1-1.6.0.jar")
     compileOnly "maven.modrinth:distanthorizons:3.1.0-b-1.21.1"
 
@@ -84,7 +85,58 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('jar', Jar) {
-    archiveFileName = "SSRD-${project.mod_version}-${project.minecraft_version}.jar"
+    // no -alpha/-beta in the file name: the Modrinth channel already says it
+    archiveFileName = "SSRD-${project.mod_version.replaceAll(/-(alpha|beta)$/, '')}-${project.minecraft_version}.jar"
+}
+
+// release number drops the -alpha/-beta tag, the tag sets the release type
+def releaseTag = mod_version.find(/-(alpha|beta)$/)
+def releaseNumber = releaseTag ? mod_version - releaseTag : mod_version
+def changelogFile = "INDEV/changelog-${mod_version}.md"
+
+publishMods {
+    file = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    version = releaseNumber
+    displayName = "SSRD ${releaseNumber}"
+    type = releaseTag == '-alpha' ? ALPHA : releaseTag == '-beta' ? BETA : STABLE
+    changelog = providers.fileContents(layout.projectDirectory.file(changelogFile)).asText
+    modLoaders.add('neoforge')
+    // tokens live in ~/.gradle/gradle.properties; without both nothing is uploaded
+    dryRun = !providers.gradleProperty('modrinthToken').isPresent() || !providers.gradleProperty('curseforgeToken').isPresent()
+
+    modrinth {
+        accessToken = providers.gradleProperty('modrinthToken')
+        projectId = 'fJ183v3D'
+        minecraftVersions.add(minecraft_version)
+        requires('sable', 'sodium')
+        optional('distanthorizons', 'voxy')
+    }
+    curseforge {
+        accessToken = providers.gradleProperty('curseforgeToken')
+        projectId = '1853829'
+        // always release: the CurseForge app hides beta files unless the user opts in
+        type = STABLE
+        minecraftVersions.add(minecraft_version)
+        javaVersions.add(JavaVersion.VERSION_21)
+        client = true
+        server = true
+        requires('sable', 'sodium')
+        optional('distant-horizons') // voxy is not on CurseForge
+    }
+}
+
+// every publish task, not only publishMods: publishCurseforge / publishModrinth also run alone
+tasks.matching { it.name in ['publishMods', 'publishModrinth', 'publishCurseforge'] }.configureEach {
+    def version = mod_version
+    def changelogPath = file(changelogFile)
+    doFirst {
+        if (version.contains('DEV')) {
+            throw new GradleException("refusing to publish dev build ${version}")
+        }
+        if (!changelogPath.exists()) {
+            throw new GradleException("missing changelog ${changelogPath}")
+        }
+    }
 }
 
 if (file('local.gradle').exists()) {

@@ -40,6 +40,8 @@ public final class LodDepthGate {
     public static int opened;
     // fade passes where the shield ran, read by the feature check
     public static int shieldRuns;
+    // layers the sub-level mask was drawn for, read by the feature check
+    public static int maskRuns;
 
     private static final int FIRST_UNIT = 0;
     private static final int SECOND_UNIT = 1;
@@ -153,6 +155,9 @@ public final class LodDepthGate {
     private static int builtDepthTex;
     private static int builtWidth;
     private static int builtHeight;
+    private static int builtFormat;
+    // Minecraft's depth texture attached again since the last frameStart
+    private static boolean attachedThisFrame;
     private static int checkedLodTex;
 
     // inputs of the open gate. closing repeats the seed pass and must produce the same depth values
@@ -172,6 +177,7 @@ public final class LodDepthGate {
         maskActive = false;
         maskClearedThisFrame = false;
         maskWantedChecked = false;
+        attachedThisFrame = false;
         SSRDState.DH_DEPTH_VALID = false;
         if (supported) {
             DhLodDepth.fresh = false;
@@ -360,6 +366,7 @@ public final class LodDepthGate {
             GL43.glCopyImageSubData(mcDepth, GL11.GL_TEXTURE_2D, 0, 0, 0, 0,
                     subBeforeTex, GL11.GL_TEXTURE_2D, 0, 0, 0, 0, builtWidth, builtHeight, 1);
             maskActive = true;
+            maskRuns++;
         } finally {
             STATE.restore();
         }
@@ -389,7 +396,7 @@ public final class LodDepthGate {
         }
     }
 
-    // only while DH's vanilla fade is on, with no shaderpack, and a sub-level closer than vanilla range ends
+    // only while DH's vanilla fade is on, with no shaderpack, and a sub-level on screen closer than vanilla range ends
     private static boolean wantMask() {
         if (maskWantedChecked) {
             return maskWanted;
@@ -410,7 +417,7 @@ public final class LodDepthGate {
             BoundingBox3dc box = subLevel.boundingBox();
             double x = Math.max(0, Math.max(box.minX() - eye.x, eye.x - box.maxX()));
             double z = Math.max(0, Math.max(box.minZ() - eye.z, eye.z - box.maxZ()));
-            if (x * x + z * z < reach * reach) {
+            if (x * x + z * z < reach * reach && ShipView.onScreen(box, ShipView.PARTS)) {
                 maskWanted = true;
                 break;
             }
@@ -474,7 +481,7 @@ public final class LodDepthGate {
         return DHDepth.NEG_ONE_TO_POS_ONE.equals(DHDepth.depthRange()) && anyFarSubLevel();
     }
 
-    // LODs only start past vanilla render distance, so nearer sub-levels cannot be behind one
+    // LODs only start past vanilla render distance, so nearer sub-levels cannot be behind one. off screen nothing needs sorting
     private static boolean anyFarSubLevel() {
         if (farChecked) {
             return anyFar;
@@ -496,7 +503,7 @@ public final class LodDepthGate {
             double x = Math.max(Math.abs(box.minX() - eye.x), Math.abs(box.maxX() - eye.x));
             double y = Math.max(Math.abs(box.minY() - eye.y), Math.abs(box.maxY() - eye.y));
             double z = Math.max(Math.abs(box.minZ() - eye.z), Math.abs(box.maxZ() - eye.z));
-            if (x * x + y * y + z * z > far * far) {
+            if (x * x + y * y + z * z > far * far && ShipView.onScreen(box, ShipView.PARTS)) {
                 anyFar = true;
                 break;
             }
@@ -549,12 +556,20 @@ public final class LodDepthGate {
             }
             checkedLodTex = lod;
         }
-        if (mcDepth == builtDepthTex && width == builtWidth && height == builtHeight) {
+        boolean same = mcDepth == builtDepthTex && width == builtWidth && height == builtHeight;
+        if (same && attachedThisFrame) {
             return true;
         }
 
         bind(FIRST_UNIT, mcDepth);
         int format = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+        if (same && format == builtFormat) {
+            // fullscreen, window size and GUI scale make a new depth texture that can get the old one's id and size: the
+            // framebuffers would keep writing to the deleted one (user report 2026-12-26, ships gone against the sky)
+            attachDepth(mcDepth);
+            attachedThisFrame = true;
+            return true;
+        }
         if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH) != width
                 || GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT) != height) {
             return false;
@@ -648,7 +663,16 @@ public final class LodDepthGate {
         builtDepthTex = mcDepth;
         builtWidth = width;
         builtHeight = height;
+        builtFormat = format;
+        attachedThisFrame = true;
         return true;
+    }
+
+    private static void attachDepth(int mcDepth) {
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, depthFbo);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, mcDepth, 0);
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, maskFbo);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, mcDepth, 0);
     }
 
     // texelFetch still needs a complete texture: no mipmaps

@@ -37,7 +37,12 @@
     "LevelRendererGateMixin",
     "VertexBufferFarMixin",
     "EcstaticProjectionMixin",
-    "SunDogDrawMixin"
+    "SunDogDrawMixin",
+    "SubLevelDepthMixin",
+    "FarBlockEntityRouteMixin",
+    "FarBlockEntityDrawMixin",
+    "FlywheelInstancedFarMixin",
+    "FlywheelIndirectFarMixin"
   ],
   "server": [
   ],

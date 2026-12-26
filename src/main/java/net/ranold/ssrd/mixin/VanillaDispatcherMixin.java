@@ -21,6 +21,9 @@ public class VanillaDispatcherMixin {
     // pack "far" uniform lifted for this layer, -1 when untouched
     @Unique
     private int ssd$farLocation = -1;
+    // sub-levels on screen with blocks in the layer being drawn
+    @Unique
+    private final java.util.List<ClientSubLevel> ssd$inLayer = new java.util.ArrayList<>();
 
     @Inject(method = "renderSectionLayer", at = @At("HEAD"), cancellable = true)
     private void ssd$preRender(Iterable<ClientSubLevel> sublevels, RenderType renderType, ShaderInstance shader, double cameraX, double cameraY, double cameraZ, Matrix4f modelView, Matrix4f projection, float partialTicks, CallbackInfo ci) {
@@ -35,7 +38,11 @@ public class VanillaDispatcherMixin {
         }
 
         this.ssd$farLocation = net.ranold.ssrd.client.ShaderFar.lift(shader);
-        net.ranold.ssrd.client.LodDepthGate.maskBegin();
+        // empty layers need no mask; unknown (older Sable) counts as drawing
+        boolean known = net.ranold.ssrd.client.ShipView.inLayer(sublevels, renderType, this.ssd$inLayer);
+        if (!known || !net.ranold.ssrd.client.ShipView.enabled || !this.ssd$inLayer.isEmpty()) {
+            net.ranold.ssrd.client.LodDepthGate.maskBegin();
+        }
 
         this.ssd$savedProj.set(projection);
         this.ssd$savedDepthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
@@ -78,16 +85,20 @@ public class VanillaDispatcherMixin {
             shader.PROJECTION_MATRIX.set(projection);
             shader.PROJECTION_MATRIX.upload();
         }
+        SSRDState.SUBLEVEL_PROJ_MATRIX = reverseZ ? null : new Matrix4f(projection);
 
         com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
         com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
+        net.ranold.ssrd.client.SubLevelDepth.beginLayer(this.ssd$inLayer, cameraX, cameraY, cameraZ);
     }
 
     // single-block sub-levels draw here through RenderType.draw. require 0: older Sable may not have it
     @Inject(method = "renderAfterSections", at = @At("HEAD"), require = 0)
-    private void ssd$enterSingleBlockDraw(CallbackInfo ci) {
+    private void ssd$enterSingleBlockDraw(Iterable<ClientSubLevel> sublevels, double cameraX, double cameraY, double cameraZ, Matrix4f modelView, Matrix4f projection, float partialTicks, CallbackInfo ci) {
         net.ranold.ssrd.client.ShaderFar.inSingleBlockDraw = true;
-        net.ranold.ssrd.client.LodDepthGate.maskBegin();
+        if (net.ranold.ssrd.client.ShipView.drawsSingleBlocks(sublevels)) {
+            net.ranold.ssrd.client.LodDepthGate.maskBegin();
+        }
     }
 
     @Inject(method = "renderAfterSections", at = @At("RETURN"), require = 0)
@@ -99,11 +110,14 @@ public class VanillaDispatcherMixin {
     @Inject(method = "renderSectionLayer", at = @At("RETURN"))
     private void ssd$postRender(Iterable<ClientSubLevel> sublevels, RenderType renderType, ShaderInstance shader, double cameraX, double cameraY, double cameraZ, Matrix4f modelView, Matrix4f projection, float partialTicks, CallbackInfo ci) {
         SSRDState.IS_SUBLEVEL_RENDER.set(false);
+        this.ssd$inLayer.clear();
         
         if (Math.abs(projection.m33() - 1.0f) < 0.01f) {
             return;
         }
         
+        // before the mask looks at Minecraft's depth
+        net.ranold.ssrd.client.SubLevelDepth.endLayer(shader);
         com.mojang.blaze3d.systems.RenderSystem.depthFunc(this.ssd$savedDepthFunc);
         net.ranold.ssrd.client.LodDepthGate.maskEnd();
 
@@ -111,6 +125,7 @@ public class VanillaDispatcherMixin {
             net.ranold.ssrd.client.ShaderFar.restore(shader, this.ssd$farLocation);
             this.ssd$farLocation = -1;
         }
+        SSRDState.SUBLEVEL_PROJ_MATRIX = null;
 
         projection.set(this.ssd$savedProj);
         if (shader != null && shader.PROJECTION_MATRIX != null) {

@@ -12,6 +12,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(GameRenderer.class)
 public class GameRendererProjMixin {
 
+    // only the level projection may become PURE_PROJ_MATRIX: renderLevel also asks for the cull projection
+    // (configured fov, not the zoomed one) and the hand projection (Iris draws the hand mid-level)
+    @org.spongepowered.asm.mixin.Unique
+    private boolean ssd$levelProjNext;
+
+    @Inject(method = "renderLevel", at = @At("HEAD"))
+    private void ssd$expectLevelProj(CallbackInfo ci) {
+        this.ssd$levelProjNext = true;
+        net.ranold.ssrd.client.SubLevelDepth.newFrame();
+    }
+
     @Inject(method = "getProjectionMatrix", at = @At("RETURN"), cancellable = true)
     private void ssd$extendFarPlane(double fov, CallbackInfoReturnable<Matrix4f> cir) {
         Matrix4f proj = cir.getReturnValue();
@@ -32,7 +43,10 @@ public class GameRendererProjMixin {
             largeProj.m32(-(2.0f * far * near) / (far - near));
         }
         
-        SSRDState.PURE_PROJ_MATRIX = new Matrix4f(largeProj);
+        if (this.ssd$levelProjNext || SSRDState.PURE_PROJ_MATRIX == null) {
+            this.ssd$levelProjNext = false;
+            SSRDState.PURE_PROJ_MATRIX = new Matrix4f(largeProj);
+        }
         cir.setReturnValue(largeProj);
     }
 

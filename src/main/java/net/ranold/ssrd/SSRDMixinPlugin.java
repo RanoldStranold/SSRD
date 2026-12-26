@@ -18,6 +18,10 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
     private static String dhVersion = "unknown";
     private static boolean ecstaticTargetPresent = false;
     private static boolean noMansLandLoaded = false;
+    private static boolean sableDrawTargetPresent = false;
+    private static boolean sableBlockEntityTargetPresent = false;
+    private static boolean flywheelInstancedTargetPresent = false;
+    private static boolean flywheelIndirectTargetPresent = false;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -40,6 +44,42 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
         // resource lookup, not Class.forName: loading a mixin target early breaks its mixin
         ecstaticTargetPresent = loader.getResource("com/angryalchemist/ecstatic/render/LodFarPlaneProjection.class") != null;
         noMansLandLoaded = loader.getResource("com/farcr/nomansland/client/renderer/SunDogRenderer.class") != null;
+        // Sable 2.0.6 per-sub-level draw; SubLevelDepthMixin shadows its subLevel field
+        String sableDraw = "dev/ryanhcode/sable/sublevel/render/vanilla/VanillaChunkedSubLevelRenderData";
+        sableDrawTargetPresent = hasMethod(loader, sableDraw, "renderChunkedSubLevel",
+                "(Lnet/minecraft/client/renderer/RenderType;Lnet/minecraft/client/renderer/ShaderInstance;Lorg/joml/Matrix4f;DDD)V")
+                && hasField(loader, sableDraw, "subLevel", "Ldev/ryanhcode/sable/sublevel/ClientSubLevel;")
+                && hasMethod(loader, sableDraw, "allRenderSections", "()Lit/unimi/dsi/fastutil/objects/ObjectList;");
+        if (!sableDrawTargetPresent) {
+            warn("SSRD: this Sable version has no VanillaChunkedSubLevelRenderData.renderChunkedSubLevel; far sub-level depth fix disabled.");
+        }
+        sableBlockEntityTargetPresent = hasMethod(loader, "dev/ryanhcode/sable/mixinhelpers/sublevel_render/vanilla/VanillaSubLevelBlockEntityRenderer",
+                "renderSingleBE", "(Lnet/minecraft/world/level/block/entity/BlockEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FDDD)V");
+        if (!sableBlockEntityTargetPresent) {
+            warn("SSRD: this Sable version has no VanillaSubLevelBlockEntityRenderer.renderSingleBE; block entities on far sub-levels keep vanilla's view distance and depth.");
+        }
+        // Flywheel 1.0.x backend internals (checked on 1.0.6): exact members the far Flywheel mixins touch
+        String flw = "dev/engine_room/flywheel/backend/";
+        if (loader.getResource(flw + "engine/instancing/InstancedDrawManager.class") != null) {
+            flywheelInstancedTargetPresent = hasMethod(loader, flw + "engine/instancing/InstancedDrawManager", "render",
+                    "(L" + flw + "engine/LightStorage;L" + flw + "engine/embed/EnvironmentStorage;)V")
+                    && hasMethod(loader, flw + "engine/instancing/InstancedDrawManager", "submitDraws", "()V")
+                    && hasField(loader, flw + "engine/instancing/InstancedDrawManager", "needSort", "Z")
+                    && hasMethod(loader, flw + "engine/instancing/InstancedDraw", "render", "(L" + flw + "gl/TextureBuffer;)V");
+            flywheelIndirectTargetPresent = hasMethod(loader, flw + "engine/indirect/IndirectCullingGroup", "upload",
+                    "(L" + flw + "engine/indirect/StagingBuffer;)V")
+                    && hasMethod(loader, flw + "engine/indirect/IndirectCullingGroup", "sortDraws", "()V")
+                    && hasMethod(loader, flw + "engine/indirect/IndirectCullingGroup", "submitSolid", "()V")
+                    && hasMethod(loader, flw + "engine/indirect/IndirectCullingGroup", "incompatibleDraws",
+                            "(L" + flw + "engine/indirect/IndirectDraw;L" + flw + "engine/indirect/IndirectDraw;)Z")
+                    && hasField(loader, flw + "engine/indirect/IndirectCullingGroup", "needsDrawSort", "Z")
+                    && hasField(loader, flw + "engine/indirect/IndirectCullingGroup", "indirectDraws", "Ljava/util/List;")
+                    && hasMethod(loader, flw + "engine/indirect/IndirectCullingGroup$MultiDraw", "submit", "(L" + flw + "gl/shader/GlProgram;)V");
+            if (!flywheelInstancedTargetPresent || !flywheelIndirectTargetPresent) {
+                warn("SSRD: unknown Flywheel backend version; far Flywheel depth fix disabled for "
+                        + (flywheelInstancedTargetPresent ? "" : "instancing ") + (flywheelIndirectTargetPresent ? "" : "indirect"));
+            }
+        }
 
         if (isDHLoaded) {
             dhVersion = readDhVersion(loader);
@@ -115,6 +155,19 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
         return false;
     }
 
+    private static boolean hasField(ClassLoader loader, String ownerInternalName, String fieldName, String descriptor) {
+        ClassNode node = readClass(loader, ownerInternalName);
+        if (node == null || node.fields == null) {
+            return false;
+        }
+        for (org.objectweb.asm.tree.FieldNode field : node.fields) {
+            if (fieldName.equals(field.name) && descriptor.equals(field.desc)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ClassNode readClass(ClassLoader loader, String internalName) {
         try (java.io.InputStream stream = loader.getResourceAsStream(internalName + ".class")) {
             if (stream == null) {
@@ -161,6 +214,23 @@ public class SSRDMixinPlugin implements IMixinConfigPlugin {
 
         if (mixinClassName.endsWith("SunDogDrawMixin")) {
             return noMansLandLoaded;
+        }
+
+        if (mixinClassName.endsWith("SubLevelDepthMixin")) {
+            return sableDrawTargetPresent && FMLEnvironment.dist != Dist.DEDICATED_SERVER;
+        }
+
+        // the draw hook is harmless alone (nothing collected), but keep the pair together
+        if (mixinClassName.endsWith("FarBlockEntityRouteMixin") || mixinClassName.endsWith("FarBlockEntityDrawMixin")) {
+            return sableBlockEntityTargetPresent && FMLEnvironment.dist != Dist.DEDICATED_SERVER;
+        }
+
+        if (mixinClassName.endsWith("FlywheelInstancedFarMixin")) {
+            return flywheelInstancedTargetPresent && FMLEnvironment.dist != Dist.DEDICATED_SERVER;
+        }
+
+        if (mixinClassName.endsWith("FlywheelIndirectFarMixin")) {
+            return flywheelIndirectTargetPresent && FMLEnvironment.dist != Dist.DEDICATED_SERVER;
         }
 
         if (mixinClassName.contains("DH") || mixinClassName.contains("DistantHorizons")) {
