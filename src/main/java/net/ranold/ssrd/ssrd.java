@@ -28,6 +28,8 @@ public class ssrd {
     public static int serverMaxTrackingChunks = -1;
     // granted range in chunks by player UUID. not by ServerPlayer: a respawn makes a new one
     public static final Map<UUID, Integer> playerRequestedRanges = new ConcurrentHashMap<>();
+    // what the player asked for, before the cap: raising the gamerule again gives it back
+    private static final Map<UUID, Integer> uncappedRequests = new ConcurrentHashMap<>();
 
     public ssrd(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
@@ -57,7 +59,8 @@ public class ssrd {
                             int cap = sp.server.isSingleplayerOwner(sp.getGameProfile())
                                     ? Integer.MAX_VALUE
                                     : getServerMaxRenderDistance(sp.server);
-                            int granted = Math.min(payload.requestedRangeChunks(), cap);
+                            uncappedRequests.put(sp.getUUID(), payload.requestedRangeChunks());
+                            int granted = grant(payload.requestedRangeChunks(), cap);
                             playerRequestedRanges.put(sp.getUUID(), granted);
                             if (granted != payload.requestedRangeChunks()) {
                                 LOGGER.info("SSRD: Received range request from player {}: {} chunks (clamped to server max {})", sp.getScoreboardName(), payload.requestedRangeChunks(), cap);
@@ -70,10 +73,9 @@ public class ssrd {
         );
     }
 
-    public static int getPlayerRequestedRange(ServerPlayer player) {
-        Integer requested = playerRequestedRanges.get(player.getUUID());
-        if (requested != null) return requested;
-        return (int) Math.ceil(Config.physicsTrackingRange / 16.0);
+    // never negative: distances are compared squared, so -1000 would beat any cap
+    private static int grant(int requested, int cap) {
+        return Math.max(0, Math.min(requested, cap));
     }
 
     public static int getServerMaxRenderDistance(net.minecraft.server.MinecraftServer server) {
@@ -85,10 +87,10 @@ public class ssrd {
 
     /** Called when the ssrdMaxRenderDistance gamerule changes: re-clamp stored requests and re-sync the cap to clients. */
     public static void onMaxRenderDistanceChanged(net.minecraft.server.MinecraftServer server, int newCap) {
-        playerRequestedRanges.replaceAll((id, requested) -> {
+        playerRequestedRanges.replaceAll((id, granted) -> {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             boolean host = player != null && server.isSingleplayerOwner(player.getGameProfile());
-            return host ? requested : Math.min(requested, newCap);
+            return host ? granted : grant(uncappedRequests.getOrDefault(id, granted), newCap);
         });
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (hasMod(player)) {
@@ -129,6 +131,7 @@ public class ssrd {
     @SubscribeEvent
     public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
         playerRequestedRanges.remove(event.getEntity().getUUID());
+        uncappedRequests.remove(event.getEntity().getUUID());
     }
 
     public static boolean hasMod(ServerPlayer p) {

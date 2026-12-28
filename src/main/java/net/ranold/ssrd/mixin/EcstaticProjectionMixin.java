@@ -18,10 +18,13 @@ public class EcstaticProjectionMixin {
     private static void ssd$matchMinecraftDepth(Matrix4f source, float farPlaneBlocks, CallbackInfoReturnable<Matrix4f> cir) {
         Matrix4f pure = SSRDState.PURE_PROJ_MATRIX;
         Matrix4f lod = cir.getReturnValue();
-        // both are plain perspective matrices: only the depth row differs
-        if (pure != null && lod != null && lod.m33() == 0.0f) {
-            lod.m22(pure.m22());
-            lod.m32(pure.m32());
+        if (pure != null && lod != null) {
+            // depth row from the matrix's own w row: since 1.4.2 it carries view bob and hurt tilt
+            float a = -pure.m22();
+            lod.m02(a * lod.m03());
+            lod.m12(a * lod.m13());
+            lod.m22(a * lod.m23());
+            lod.m32(a * lod.m33() + pure.m32());
         }
     }
 }

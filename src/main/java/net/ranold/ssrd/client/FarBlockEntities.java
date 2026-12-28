@@ -32,17 +32,20 @@ public final class FarBlockEntities {
     public static int drawn;
     // true while Sable draws one sub-level block entity: only those get the Sub-Level Distance (BlockEntityRendererMixin)
     public static boolean onSubLevel;
+    // only from the start of the level to draw(): Aeronautics draws ships again after it (End sea shadow, diagram)
+    private static boolean collecting;
 
     private FarBlockEntities() {}
 
     public static void newFrame() {
         FAR.clear();
+        collecting = true;
     }
 
     /** Where Sable sends this block entity's vertices: SSRD's source when its sub-level is far, else vanilla's. */
     public static MultiBufferSource.BufferSource route(BlockEntity blockEntity, MultiBufferSource.BufferSource vanilla) {
         // packs draw block entities with their own programs and uniforms: not handled yet
-        if (!enabled || IrisAccess.packInUse() || !SubLevelDepth.usable()) {
+        if (!collecting || !enabled || IrisAccess.packInUse() || !SubLevelDepth.usable()) {
             return vanilla;
         }
         ClientSubLevel subLevel = Sable.HELPER.getContainingClient(blockEntity);
@@ -62,6 +65,7 @@ public final class FarBlockEntities {
 
     /** After vanilla's block entity flushes: draw what was collected, inside the private depth when it can open. */
     public static void draw() {
+        collecting = false;
         if (!SOURCE.hasData()) {
             return;
         }
@@ -76,9 +80,10 @@ public final class FarBlockEntities {
         try {
             drawn += SOURCE.flush();
         } finally {
-            LodDepthGate.maskEnd();
             RenderSystem.setProjectionMatrix(saved, sorting);
+            // first: the mask compares Minecraft's depth, which only closeScreen writes
             SubLevelDepth.closeScreen();
+            LodDepthGate.maskEnd();
         }
     }
 

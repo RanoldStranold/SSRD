@@ -134,8 +134,8 @@ public final class SubLevelDepth {
         while (at < planned && PLAN.get(at).ship != ship) {
             at++;
         }
-        if (at == planned) {
-            // nothing on screen in this layer
+        if (at >= planned) {
+            // nothing on screen in this layer, or a draw without a plan (orthographic)
             return;
         }
         cursor = at + 1;
@@ -176,6 +176,8 @@ public final class SubLevelDepth {
             PLAN.get(i).ship = null;
         }
         planned = 0;
+        // the next draw may come without beginLayer: Iris shadows, Aeronautics' diagram and End sea (issue 74)
+        cursor = 0;
     }
 
     // Minecraft depth back, then the ships' pixels written into it

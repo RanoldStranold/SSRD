@@ -49,7 +49,15 @@ public final class DistanceLimits {
                 Class<?> ecstatic = Class.forName("com.angryalchemist.ecstatic.Ecstatic");
                 Object rings = ecstatic.getMethod("currentRingConfig", int.class)
                         .invoke(null, Minecraft.getInstance().options.getEffectiveRenderDistance());
-                maxDistance = (int) rings.getClass().getMethod("outerBoundary", int.class).invoke(rings, 5);
+                java.lang.reflect.Method outerBoundary = rings.getClass().getMethod("outerBoundary", int.class);
+                // last ring is 5 up to 1.4.1, 6 since 1.4.2. throws past the last one
+                int outer = (int) outerBoundary.invoke(rings, 5);
+                try {
+                    for (int ring = 6; ring < 32; ring++) {
+                        outer = (int) outerBoundary.invoke(rings, ring);
+                    }
+                } catch (java.lang.reflect.InvocationTargetException pastLastRing) {}
+                maxDistance = outer;
                 source = "Ecstatic";
             } catch (Throwable ignored) {}
         }
